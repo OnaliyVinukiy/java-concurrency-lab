@@ -112,7 +112,7 @@ public class Module {
         enrollmentOpen = true;
     }
 
-    public void closeEnrolment() {
+    public void closeEnrollment() {
         enrollmentOpen = false;
     }
 
@@ -141,7 +141,7 @@ public class Module {
         enrollments.put(studentId, enrollment);
     }
 
-    public Enrollment removeEnrolment(String studentId) {
+    public Enrollment removeEnrollment(String studentId) {
         return enrollments.remove(studentId);
     }
 
@@ -178,7 +178,7 @@ public class Module {
                 ", seatCapacity=" + seatCapacity +
                 ", enrolledCount=" + enrollments.size() +
                 ", waitlistSize=" + waitlist.size() +
-                ", enrolmentOpen=" + enrollmentOpen +
+                ", enrollmentOpen=" + enrollmentOpen +
                 '}';
     }
 }
