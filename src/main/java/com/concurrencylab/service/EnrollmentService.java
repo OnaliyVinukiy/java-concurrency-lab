@@ -90,11 +90,13 @@ public class EnrollmentService {
 
         // Existing waitlist entries must not be bypassed.
         if (!module.getWaitlist().isEmpty()) {
-            return addToWaitlist(module, student, preferredLabGroupId);
+            return addToWaitlist(
+                    module, student, preferredLabGroupId, acceptsAlternativeLab);
         }
 
         if (!module.hasAvailableSeat()) {
-            return addToWaitlist(module, student, preferredLabGroupId);
+            return addToWaitlist(
+                    module, student, preferredLabGroupId, acceptsAlternativeLab);
         }
 
         LabGroup selectedLab = findSuitableLab(
@@ -115,7 +117,8 @@ public class EnrollmentService {
     private RequestStatus addToWaitlist(
             Module module,
             Student student,
-            String preferredLabGroupId) {
+            String preferredLabGroupId,
+            boolean acceptsAlternativeLab) {
         if (!module.hasWaitlistSpace()) {
             return RequestStatus.REJECTED;
         }
@@ -124,7 +127,8 @@ public class EnrollmentService {
                 student,
                 module.getModuleCode(),
                 preferredLabGroupId,
-                waitlistSequenceGenerator.getAndIncrement());
+                waitlistSequenceGenerator.getAndIncrement(),
+                acceptsAlternativeLab);
 
         module.addToWaitlist(entry);
 
@@ -140,7 +144,7 @@ public class EnrollmentService {
             LabGroup suitableLab = findSuitableLab(
                     module.getModuleCode(),
                     first.getPreferredLabGroupId(),
-                    true);
+                    first.acceptsAlternativeLab());
 
             // Do not bypass a student whose lab cannot be allocated.
             if (suitableLab == null) {
