@@ -54,7 +54,7 @@ class ModuleTest {
         @Test
         void shouldAddStudentToWaitlist() {
                 WaitlistEntry entry = new WaitlistEntry(
-                                student, "SE101", null, 1);
+                                student, "SE101", null, 1, false);
 
                 module.addToWaitlist(entry);
 
@@ -69,7 +69,7 @@ class ModuleTest {
 
                         module.addToWaitlist(
                                         new WaitlistEntry(
-                                                        currentStudent, "SE101", null, i));
+                                                        currentStudent, "SE101", null, i, false));
                 }
 
                 assertFalse(module.hasWaitlistSpace());
@@ -79,7 +79,7 @@ class ModuleTest {
                                 () -> module.addToWaitlist(
                                                 new WaitlistEntry(
                                                                 new Student("S004", "Student 4"),
-                                                                "SE101", null, 4)));
+                                                                "SE101", null, 4, false)));
         }
 
         @Test
@@ -88,10 +88,10 @@ class ModuleTest {
                 Student second = new Student("S002", "Second");
 
                 module.addToWaitlist(
-                                new WaitlistEntry(first, "SE101", null, 1));
+                                new WaitlistEntry(first, "SE101", null, 1, false));
 
                 module.addToWaitlist(
-                                new WaitlistEntry(second, "SE101", null, 2));
+                                new WaitlistEntry(second, "SE101", null, 2, false));
 
                 assertEquals("S001",
                                 module.peekWaitlistHead()
