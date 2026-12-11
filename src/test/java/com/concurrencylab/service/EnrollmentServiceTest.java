@@ -6,6 +6,7 @@ import com.concurrencylab.enums.RequestStatus;
 import com.concurrencylab.model.LabGroup;
 import com.concurrencylab.model.Module;
 import com.concurrencylab.model.Student;
+import com.concurrencylab.model.Enrollment;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -242,5 +243,41 @@ class EnrollmentServiceTest {
                                 "S003",
                                 service.getWaitlist("SE102").get(1)
                                                 .getStudent().getStudentId());
+        }
+
+        // T11: Roll back lab allocation if module enrollment fails
+        @Test
+        void shouldRollbackLabAllocationWhenModuleEnrollmentFails() {
+
+                Module failingModule = new Module(
+                                "SE103", "Distributed Programming", 2, 2) {
+
+                        @Override
+                        public void addEnrollment(Enrollment enrollment) {
+                                throw new IllegalStateException(
+                                                "Simulated module allocation failure");
+                        }
+                };
+
+                LabGroup testLab = new LabGroup(
+                                "LAB05", "SE103", "Friday 9-11", 2);
+
+                service.registerModule(failingModule);
+                service.registerLabGroup(testLab);
+                service.openEnrollment("SE103");
+
+                assertThrows(
+                                IllegalStateException.class,
+                                () -> service.enrollStudent(
+                                                "S001", "SE103", "LAB05", false));
+
+                // The lab place must have been released.
+                assertEquals(0, testLab.getAllocatedPlaces());
+
+                // No module enrollment should remain.
+                assertTrue(failingModule.getEnrollments().isEmpty());
+
+                // No enrollment should be recorded by the service.
+                assertTrue(service.getAllEnrollments().isEmpty());
         }
 }
