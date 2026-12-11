@@ -196,25 +196,55 @@ public class EnrollmentService {
             Module module,
             LabGroup labGroup) {
 
-        module.addEnrollment(
-                new Enrollment(
-                        "ENR-" + enrollmentIdGenerator.getAndIncrement(),
-                        student,
-                        module.getModuleCode(),
-                        labGroup.getGroupId()));
+        // Validate both resources before making any changes.
+        if (!module.hasAvailableSeat()) {
+            throw new IllegalStateException(
+                    "Module has no available seats");
+        }
 
-        labGroup.allocatePlace();
+        if (!labGroup.getModuleCode().equals(module.getModuleCode())) {
+            throw new IllegalArgumentException(
+                    "Lab group does not belong to this module");
+        }
 
-        enrollments.put(
-                student.getStudentId() + "-" + module.getModuleCode(),
-                findEnrollment(module, student.getStudentId()));
-    }
+        if (!labGroup.hasAvailablePlace()) {
+            throw new IllegalStateException(
+                    "Lab group is full");
+        }
 
-    private Enrollment findEnrollment(Module module, String studentId) {
-        return module.getEnrollments().values().stream()
-                .filter(e -> e.getStudent().getStudentId().equals(studentId))
-                .findFirst()
-                .orElseThrow();
+        Enrollment enrollment = new Enrollment(
+                "ENR-" + enrollmentIdGenerator.getAndIncrement(),
+                student,
+                module.getModuleCode(),
+                labGroup.getGroupId());
+
+        String enrollmentKey = student.getStudentId() + "-" + module.getModuleCode();
+
+        boolean labPlaceAllocated = false;
+
+        try {
+            // Allocate the lab place first.
+            labGroup.allocatePlace();
+            labPlaceAllocated = true;
+
+            // Allocate the module seat.
+            module.addEnrollment(enrollment);
+
+            // Record the completed enrollment.
+            enrollments.put(enrollmentKey, enrollment);
+
+        } catch (RuntimeException exception) {
+
+            // Roll back the module enrollment if it was added.
+            module.removeEnrollment(student.getStudentId());
+
+            // Release the lab place if it was allocated.
+            if (labPlaceAllocated) {
+                labGroup.releasePlace();
+            }
+
+            throw exception;
+        }
     }
 
     // Drop Enrollment Operations
