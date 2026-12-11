@@ -280,4 +280,37 @@ class EnrollmentServiceTest {
                 // No enrollment should be recorded by the service.
                 assertTrue(service.getAllEnrollments().isEmpty());
         }
+
+        // T12: Roll back a partially completed module allocation
+        @Test
+        void shouldRollbackPartiallyCompletedModuleAllocation() {
+
+                Module failingModule = new Module(
+                                "SE104", "Concurrent Applications", 2, 2) {
+
+                        @Override
+                        public void addEnrollment(Enrollment enrollment) {
+                                super.addEnrollment(enrollment);
+
+                                throw new IllegalStateException(
+                                                "Simulated failure after module allocation");
+                        }
+                };
+
+                LabGroup testLab = new LabGroup(
+                                "LAB06", "SE104", "Friday 11-1", 2);
+
+                service.registerModule(failingModule);
+                service.registerLabGroup(testLab);
+                service.openEnrollment("SE104");
+
+                assertThrows(
+                                IllegalStateException.class,
+                                () -> service.enrollStudent(
+                                                "S001", "SE104", "LAB06", false));
+
+                assertTrue(failingModule.getEnrollments().isEmpty());
+                assertEquals(0, testLab.getAllocatedPlaces());
+                assertTrue(service.getAllEnrollments().isEmpty());
+        }
 }
