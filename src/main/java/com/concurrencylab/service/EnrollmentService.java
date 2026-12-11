@@ -221,6 +221,8 @@ public class EnrollmentService {
         String enrollmentKey = student.getStudentId() + "-" + module.getModuleCode();
 
         boolean labPlaceAllocated = false;
+        boolean moduleEnrollmentAttempted = false;
+        boolean serviceRecordAttempted = false;
 
         try {
             // Allocate the lab place first.
@@ -228,15 +230,24 @@ public class EnrollmentService {
             labPlaceAllocated = true;
 
             // Allocate the module seat.
+            moduleEnrollmentAttempted = true;
             module.addEnrollment(enrollment);
 
-            // Record the completed enrollment.
+            // Record the enrollment in the service.
+            serviceRecordAttempted = true;
             enrollments.put(enrollmentKey, enrollment);
 
         } catch (RuntimeException exception) {
 
-            // Roll back the module enrollment if it was added.
-            module.removeEnrollment(student.getStudentId());
+            // Remove the service record if its insertion was attempted.
+            if (serviceRecordAttempted) {
+                enrollments.remove(enrollmentKey);
+            }
+
+            // Remove any module enrollment including a partially completed one.
+            if (moduleEnrollmentAttempted) {
+                module.removeEnrollment(student.getStudentId());
+            }
 
             // Release the lab place if it was allocated.
             if (labPlaceAllocated) {
