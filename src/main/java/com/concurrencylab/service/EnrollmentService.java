@@ -1,6 +1,8 @@
 
 package com.concurrencylab.service;
 
+import com.concurrencylab.concurrent.readerwriter.EnrollmentReadWriteStrategy;
+import com.concurrencylab.concurrent.readerwriter.ReentrantReadWriteLockStrategy;
 import com.concurrencylab.enums.EnrollmentStatus;
 import com.concurrencylab.enums.RequestStatus;
 import com.concurrencylab.model.Enrollment;
@@ -19,10 +21,22 @@ public class EnrollmentService {
     private final Map<String, LabGroup> labGroups;
     private final Map<String, Enrollment> enrollments;
 
+    private final EnrollmentReadWriteStrategy readWriteStrategy;
+
     private final AtomicLong enrollmentIdGenerator = new AtomicLong(1);
     private final AtomicLong waitlistSequenceGenerator = new AtomicLong(1);
 
     public EnrollmentService() {
+        this(new ReentrantReadWriteLockStrategy());
+    }
+
+    public EnrollmentService(
+            EnrollmentReadWriteStrategy readWriteStrategy) {
+
+        this.readWriteStrategy = Objects.requireNonNull(
+                readWriteStrategy,
+                "Read-write strategy cannot be null");
+
         this.modules = new LinkedHashMap<>();
         this.students = new LinkedHashMap<>();
         this.labGroups = new LinkedHashMap<>();
@@ -32,84 +46,113 @@ public class EnrollmentService {
     // Registrar Operations
 
     public void registerStudent(Student student) {
-        Objects.requireNonNull(student, "Student cannot be null");
+        readWriteStrategy.write(() -> {
+            Objects.requireNonNull(student, "Student cannot be null");
 
-        if (students.containsKey(student.getStudentId())) {
-            throw new IllegalArgumentException("Student already registered");
-        }
+            if (students.containsKey(student.getStudentId())) {
+                throw new IllegalArgumentException(
+                        "Student already registered");
+            }
 
-        students.put(student.getStudentId(), student);
+            students.put(student.getStudentId(), student);
+            return null;
+        });
     }
 
     public void registerModule(Module module) {
-        Objects.requireNonNull(module, "Module cannot be null");
+        readWriteStrategy.write(() -> {
+            Objects.requireNonNull(module, "Module cannot be null");
 
-        if (modules.containsKey(module.getModuleCode())) {
-            throw new IllegalArgumentException("Module already registered");
-        }
+            if (modules.containsKey(module.getModuleCode())) {
+                throw new IllegalArgumentException(
+                        "Module already registered");
+            }
 
-        modules.put(module.getModuleCode(), module);
+            modules.put(module.getModuleCode(), module);
+            return null;
+        });
     }
 
     public void registerLabGroup(LabGroup labGroup) {
-        Objects.requireNonNull(labGroup, "Lab group cannot be null");
+        readWriteStrategy.write(() -> {
+            Objects.requireNonNull(labGroup, "Lab group cannot be null");
 
-        if (labGroups.containsKey(labGroup.getGroupId())) {
-            throw new IllegalArgumentException("Lab group already registered");
-        }
+            if (labGroups.containsKey(labGroup.getGroupId())) {
+                throw new IllegalArgumentException(
+                        "Lab group already registered");
+            }
 
-        labGroups.put(labGroup.getGroupId(), labGroup);
+            labGroups.put(labGroup.getGroupId(), labGroup);
+            return null;
+        });
     }
 
     public void openEnrollment(String moduleCode) {
-        getModule(moduleCode).openEnrollment();
+        readWriteStrategy.write(() -> {
+            getModuleInternal(moduleCode).openEnrollment();
+            return null;
+        });
     }
 
     public void closeEnrollment(String moduleCode) {
-        getModule(moduleCode).closeEnrollment();
+        readWriteStrategy.write(() -> {
+            getModuleInternal(moduleCode).closeEnrollment();
+            return null;
+        });
     }
 
     // Student Enrollment Operations
 
-    public synchronized RequestStatus enrollStudent(
+    public RequestStatus enrollStudent(
             String studentId,
             String moduleCode,
             String preferredLabGroupId,
             boolean acceptsAlternativeLab) {
-        Student student = getStudent(studentId);
-        Module module = getModule(moduleCode);
 
-        if (!module.isEnrollmentOpen()) {
-            return RequestStatus.REJECTED;
-        }
+        return readWriteStrategy.write(() -> {
 
-        if (module.isStudentEnrolled(studentId)
-                || module.isStudentWaitlisted(studentId)) {
-            return RequestStatus.REJECTED;
-        }
+            Student student = getStudentInternal(studentId);
+            Module module = getModuleInternal(moduleCode);
 
-        // Existing waitlist entries must not be bypassed.
-        if (!module.getWaitlist().isEmpty()) {
-            return addToWaitlist(
-                    module, student, preferredLabGroupId, acceptsAlternativeLab);
-        }
+            if (!module.isEnrollmentOpen()) {
+                return RequestStatus.REJECTED;
+            }
 
-        if (!module.hasAvailableSeat()) {
-            return addToWaitlist(
-                    module, student, preferredLabGroupId, acceptsAlternativeLab);
-        }
+            if (module.isStudentEnrolled(studentId)
+                    || module.isStudentWaitlisted(studentId)) {
+                return RequestStatus.REJECTED;
+            }
 
-        LabGroup selectedLab = findSuitableLab(
-                moduleCode,
-                preferredLabGroupId,
-                acceptsAlternativeLab);
+            // Existing waitlist entries must not be bypassed.
+            if (!module.getWaitlist().isEmpty()) {
+                return addToWaitlist(
+                        module,
+                        student,
+                        preferredLabGroupId,
+                        acceptsAlternativeLab);
+            }
 
-        if (selectedLab == null) {
-            return RequestStatus.REJECTED;
-        }
+            if (!module.hasAvailableSeat()) {
+                return addToWaitlist(
+                        module,
+                        student,
+                        preferredLabGroupId,
+                        acceptsAlternativeLab);
+            }
 
-        allocateEnrollment(student, module, selectedLab);
-        return RequestStatus.SUCCESS;
+            LabGroup selectedLab = findSuitableLab(
+                    moduleCode,
+                    preferredLabGroupId,
+                    acceptsAlternativeLab);
+
+            if (selectedLab == null) {
+                return RequestStatus.REJECTED;
+            }
+
+            allocateEnrollment(student, module, selectedLab);
+
+            return RequestStatus.SUCCESS;
+        });
     }
 
     // Waitlist Management Operations
@@ -119,6 +162,7 @@ public class EnrollmentService {
             Student student,
             String preferredLabGroupId,
             boolean acceptsAlternativeLab) {
+
         if (!module.hasWaitlistSpace()) {
             return RequestStatus.REJECTED;
         }
@@ -137,7 +181,8 @@ public class EnrollmentService {
 
     private void promoteWaitlistedStudents(Module module) {
 
-        while (module.hasAvailableSeat() && !module.getWaitlist().isEmpty()) {
+        while (module.hasAvailableSeat()
+                && !module.getWaitlist().isEmpty()) {
 
             WaitlistEntry first = module.peekWaitlistHead();
 
@@ -166,6 +211,7 @@ public class EnrollmentService {
             String moduleCode,
             String preferredLabGroupId,
             boolean acceptsAlternative) {
+
         if (preferredLabGroupId != null) {
 
             LabGroup preferred = labGroups.get(preferredLabGroupId);
@@ -182,6 +228,7 @@ public class EnrollmentService {
         }
 
         for (LabGroup group : labGroups.values()) {
+
             if (group.getModuleCode().equals(moduleCode)
                     && group.hasAvailablePlace()) {
                 return group;
@@ -239,17 +286,14 @@ public class EnrollmentService {
 
         } catch (RuntimeException exception) {
 
-            // Remove the service record if its insertion was attempted.
             if (serviceRecordAttempted) {
                 enrollments.remove(enrollmentKey);
             }
 
-            // Remove any module enrollment including a partially completed one.
             if (moduleEnrollmentAttempted) {
                 module.removeEnrollment(student.getStudentId());
             }
 
-            // Release the lab place if it was allocated.
             if (labPlaceAllocated) {
                 labGroup.releasePlace();
             }
@@ -260,71 +304,99 @@ public class EnrollmentService {
 
     // Drop Enrollment Operations
 
-    public synchronized RequestStatus dropEnrollment(
+    public RequestStatus dropEnrollment(
             String studentId,
             String moduleCode) {
-        Module module = getModule(moduleCode);
 
-        Enrollment enrollment = enrollments.get(
-                studentId + "-" + moduleCode);
+        return readWriteStrategy.write(() -> {
 
-        if (enrollment == null
-                || enrollment.getStatus() != EnrollmentStatus.ENROLLED) {
-            return RequestStatus.REJECTED;
-        }
+            Module module = getModuleInternal(moduleCode);
 
-        LabGroup labGroup = labGroups.get(enrollment.getLabGroupId());
+            Enrollment enrollment = enrollments.get(
+                    studentId + "-" + moduleCode);
 
-        module.removeEnrollment(studentId);
-        labGroup.releasePlace();
+            if (enrollment == null
+                    || enrollment.getStatus() != EnrollmentStatus.ENROLLED) {
+                return RequestStatus.REJECTED;
+            }
 
-        enrollment.setStatus(EnrollmentStatus.DROPPED);
-        enrollments.remove(studentId + "-" + moduleCode);
+            LabGroup labGroup = labGroups.get(
+                    enrollment.getLabGroupId());
 
-        promoteWaitlistedStudents(module);
+            module.removeEnrollment(studentId);
+            labGroup.releasePlace();
 
-        return RequestStatus.SUCCESS;
+            enrollment.setStatus(EnrollmentStatus.DROPPED);
+            enrollments.remove(studentId + "-" + moduleCode);
+
+            promoteWaitlistedStudents(module);
+
+            return RequestStatus.SUCCESS;
+        });
     }
 
     // Capacity Management Operations
 
-    public synchronized void increaseModuleCapacity(
+    public void increaseModuleCapacity(
             String moduleCode,
             int additionalSeats) {
-        Module module = getModule(moduleCode);
 
-        module.increaseSeatCapacity(additionalSeats);
+        readWriteStrategy.write(() -> {
 
-        promoteWaitlistedStudents(module);
+            Module module = getModuleInternal(moduleCode);
+
+            module.increaseSeatCapacity(additionalSeats);
+
+            promoteWaitlistedStudents(module);
+
+            return null;
+        });
     }
 
     // Lookup Operations
 
-    public synchronized Module getModule(String moduleCode) {
+    public Module getModule(String moduleCode) {
+        return readWriteStrategy.read(
+                () -> getModuleInternal(moduleCode));
+    }
+
+    public Student getStudent(String studentId) {
+        return readWriteStrategy.read(
+                () -> getStudentInternal(studentId));
+    }
+
+    public List<Enrollment> getAllEnrollments() {
+        return readWriteStrategy.read(
+                () -> new ArrayList<>(enrollments.values()));
+    }
+
+    public List<WaitlistEntry> getWaitlist(String moduleCode) {
+        return readWriteStrategy.read(
+                () -> getModuleInternal(moduleCode).getWaitlist());
+    }
+
+    // Internal Lookup Operations
+    private Module getModuleInternal(String moduleCode) {
+
         Module module = modules.get(moduleCode);
 
         if (module == null) {
-            throw new IllegalArgumentException("Module not found: " + moduleCode);
+            throw new IllegalArgumentException(
+                    "Module not found: " + moduleCode);
         }
 
         return module;
     }
 
-    public synchronized Student getStudent(String studentId) {
+    private Student getStudentInternal(String studentId) {
+
         Student student = students.get(studentId);
 
         if (student == null) {
-            throw new IllegalArgumentException("Student not found: " + studentId);
+            throw new IllegalArgumentException(
+                    "Student not found: " + studentId);
         }
 
         return student;
-    }
-
-    public synchronized List<Enrollment> getAllEnrollments() {
-        return new ArrayList<>(enrollments.values());
-    }
-
-    public synchronized List<WaitlistEntry> getWaitlist(String moduleCode) {
-        return getModule(moduleCode).getWaitlist();
     }
 }
